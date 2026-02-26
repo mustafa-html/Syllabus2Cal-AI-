@@ -1,0 +1,162 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Syllabus2Cal AI</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; max-width: 1050px; }
+    textarea { width: 100%; height: 140px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+    th, td { border: 1px solid #ddd; padding: 8px; vertical-align: top; }
+    th { background: #f6f6f6; text-align: left; }
+    .muted { color: #555; font-size: 0.9em; }
+    .pill { display:inline-block; padding:2px 8px; border-radius:999px; border:1px solid #ccc; font-size:12px; }
+    .ok { border-color:#2e7d32; }
+    .warn { border-color:#b26a00; }
+  </style>
+</head>
+<body>
+  <h2>Syllabus2Cal AI (Verified Extraction)</h2>
+  <p class="muted">Upload a PDF or paste text. We extract deadlines with an AI+verifier pipeline and export an .ics file.</p>
+
+  <label><b>Course name</b></label><br/>
+  <input id="courseName" value="Course" style="width: 360px; padding: 6px;" />
+  <br/><br/>
+
+  <label><b>Upload PDF (optional)</b></label><br/>
+  <input id="pdfFile" type="file" accept=".pdf,.txt" />
+  <br/><br/>
+
+  <label><b>Paste outline text (optional)</b></label><br/>
+  <textarea id="outlineText" placeholder="Paste your course outline here..."></textarea>
+  <br/><br/>
+
+  <button id="extractBtn">Extract + Verify</button>
+  <button id="exportBtn" disabled>Export .ics</button>
+
+  <div id="status" style="margin-top: 12px;"></div>
+  <div id="results"></div>
+
+<script>
+let extractedItems = [];
+
+function esc(s) {
+  return (s ?? "").toString()
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+function renderTable(items) {
+  if (!items.length) {
+    document.getElementById("results").innerHTML = "<p>No dates found. Try the Assessment/Schedule section.</p>";
+    document.getElementById("exportBtn").disabled = true;
+    return;
+  }
+  document.getElementById("exportBtn").disabled = false;
+
+  let html = `
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Type</th>
+          <th>Title (editable)</th>
+          <th>Confidence</th>
+          <th>Verified</th>
+          <th>Evidence</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+  `;
+
+  items.forEach((it, idx) => {
+    const badge = it.verified ? '<span class="pill ok">verified</span>' : '<span class="pill warn">needs review</span>';
+    html += `
+      <tr>
+        <td><input value="${esc(it.date)}" data-idx="${idx}" data-field="date" style="width: 120px;" /></td>
+        <td><input value="${esc(it.type)}" data-idx="${idx}" data-field="type" style="width: 120px;" /></td>
+        <td><input value="${esc(it.title)}" data-idx="${idx}" data-field="title" style="width: 100%;" /></td>
+        <td>${esc((it.confidence ?? 0).toFixed(2))}</td>
+        <td>${badge}</td>
+        <td class="muted">${esc(it.evidence ?? "")}</td>
+        <td><button onclick="removeRow(${idx})">Remove</button></td>
+      </tr>
+    `;
+  });
+
+  html += `</tbody></table>`;
+  document.getElementById("results").innerHTML = html;
+
+  document.querySelectorAll("input[data-idx]").forEach(inp => {
+    inp.addEventListener("input", (e) => {
+      const idx = parseInt(e.target.getAttribute("data-idx"), 10);
+      const field = e.target.getAttribute("data-field");
+      extractedItems[idx][field] = e.target.value;
+    });
+  });
+}
+
+window.removeRow = function(idx) {
+  extractedItems.splice(idx, 1);
+  renderTable(extractedItems);
+}
+
+document.getElementById("extractBtn").addEventListener("click", async () => {
+  const file = document.getElementById("pdfFile").files[0];
+  const text = document.getElementById("outlineText").value;
+
+  const status = document.getElementById("status");
+  status.textContent = "Extracting...";
+  document.getElementById("results").innerHTML = "";
+  extractedItems = [];
+  document.getElementById("exportBtn").disabled = true;
+
+  try {
+    const form = new FormData();
+    if (file) form.append("file", file);
+    form.append("text", text);
+
+    const resp = await fetch("/api/extract", { method: "POST", body: form });
+    const data = await resp.json();
+    if (data.error) { status.textContent = data.error; return; }
+
+    extractedItems = data.items || [];
+    status.textContent = `Found ${extractedItems.length} item(s). LLM mode: ${data.llm_mode}`;
+    renderTable(extractedItems);
+  } catch (err) {
+    status.textContent = "Error: " + err;
+  }
+});
+
+document.getElementById("exportBtn").addEventListener("click", async () => {
+  const course_name = document.getElementById("courseName").value || "Course";
+  const status = document.getElementById("status");
+  status.textContent = "Generating .ics...";
+
+  try {
+    const resp = await fetch("/api/export_ics", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ course_name, items: extractedItems })
+    });
+
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "syllabus_calendar.ics";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    status.textContent = "Downloaded syllabus_calendar.ics";
+  } catch (err) {
+    status.textContent = "Export error: " + err;
+  }
+});
+</script>
+</body>
+</html>

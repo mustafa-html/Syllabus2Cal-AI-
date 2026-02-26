@@ -1,0 +1,10 @@
+{
+  "course": "Example",
+  "events": [
+    {
+      "title": "Assignment 1 due",
+      "type": "assignment",
+      "date": "2026-02-15"
+    }
+  ]
+}

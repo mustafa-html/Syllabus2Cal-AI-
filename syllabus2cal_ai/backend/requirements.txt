@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-multipart
+pdfplumber
+dateparser
+pydantic
+jinja2
+rapidfuzz
+requests
